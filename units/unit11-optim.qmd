@@ -2217,6 +2217,10 @@ and semidefinite programming are all special cases of convex
 programming. In general, these types of optimization are progressively
 more computationally complex.
 
+Note that we'll use the term "linear constraints" loosely. To be
+precise, we are talking about affine constraints when we have
+$a_{i}^{\top}x=b_{i}$ (it would be linear if we had $a_{i}^{\top}x=0$).
+
 First let's see some of the special cases and then discuss the more
 general problem.
 
@@ -2273,8 +2277,8 @@ Lagrange multiplier vector, $\lambda$) equal to zero, we have a critical
 point of the original function and we respect the constraints.
 
 An example occurs with quadratic programming, under the simplification
-of affine equality constraints (quadratic programming in general
-optimizes a quadratic function under affine inequality constraints -
+of linear equality constraints (quadratic programming in general
+optimizes a quadratic function under linear inequality constraints -
 i.e., constraints of the form $Ax-b\preceq0$). For example we might
 solve a least squares problem subject to linear equality constraints,
 $f(x)=\frac{1}{2}x^{\top}Qx+m^{\top}x+c$ s.t. $Ax=b$, where $Q$ is
