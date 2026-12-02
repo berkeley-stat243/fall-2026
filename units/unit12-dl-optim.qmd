@@ -115,8 +115,10 @@ $\beta$ is a tuning parameter and the averaging is roughly similar to averaging 
 One can plug $v_{t+1}$ into (stochastic) gradient descent in place of the current gradient or use a variation that gives this update step, taking:
 
 $$
-v_{t+1} = \beta v_{t} + f^{\prime}(x_{t}) 
-x_{t+1}=x_{t} - v_{t+1}
+v_{t+1} = \beta v_{t} + f^{\prime}(x_{t})
+$$
+$$
+x_{t+1}=x_{t} - \alpha_t v_{t+1}
 $$
 
 A common value is $\beta = 0.9$.
