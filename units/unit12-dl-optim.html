@@ -1095,7 +1095,7 @@ x_{t+1}=x_{t} - \alpha_{t} \frac{v_{t+1}}{\sqrt{S_{t+1}}+\epsilon}
 <p><img src="nn_regr_batch_n256_512_10000_32_lr0.001_seed1.png" class="img-fluid" alt="Results from fitting a neural network regression, mini-batches"></p>
 <p>By comparing with the previous results, we can see a few things:</p>
 <ul>
-<li>There’s not a lot of evidence in this particular small example that using minibatches results in lower generalization error.</li>
+<li>There’s only limited evidence in this particular small example that using minibatches results in lower generalization error.</li>
 <li>In general (particularly with larger models and many epochs), we do still see a generalization gap that grows with the number of epochs.</li>
 <li>Early-ish stopping combined with minibatches seems to work well.</li>
 </ul>
