@@ -682,7 +682,7 @@ And finally we see substantial overfitting with a larger model with many epochs.
 
 By comparing with the previous results, we can see a few things:
 
-- There's not a lot of evidence in this particular small example that using minibatches results in lower generalization error.
+- There's only limited evidence in this particular small example that using minibatches results in lower generalization error.
 - In general (particularly with larger models and many epochs), we do still see a generalization gap that grows with the number of epochs.
 - Early-ish stopping combined with minibatches seems to work well.
 

@@ -93,6 +93,7 @@ V(W|W>\tau) &	=	& \sigma^{2}\left(1+\tau^{*}\rho(\tau^{*})-\rho(\tau^{*})^{2}\ri
      - CPU- vs. GPU-based computation
      - floating point type (single vs. double precision, perhaps even lower precision)
      - feature scaling or feature representation and outcome transformation
+     - starting values and existence of multiple (local) optima
 
    You do not have to explore the effects of all of them; rather you should thoroughly explore some subset of them.
 
