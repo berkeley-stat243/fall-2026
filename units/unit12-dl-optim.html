@@ -566,7 +566,8 @@ f^{\prime}(x) &amp; = \sum_{i=1}^{n}f^{\prime}_{i}(x)\end{aligned}\]</span> for 
 <p>One can plug <span class="math inline">\(v_{t+1}\)</span> into (stochastic) gradient descent in place of the current gradient or use a variation that gives this update step, taking:</p>
 <p><span class="math display">\[
 v_{t+1} = \beta v_{t} + f^{\prime}(x_{t})
-x_{t+1}=x_{t} - v_{t+1}
+\]</span> <span class="math display">\[
+x_{t+1}=x_{t} - \alpha_t v_{t+1}
 \]</span></p>
 <p>A common value is <span class="math inline">\(\beta = 0.9\)</span>.</p>
 <p>What’s the intuition? Suppose the gradient values in a given direction have the same sign. Then the smoothed gradient in that direction will be large, so the algorithm will take large steps in that direction (including if one has just hit an area such as a saddle point where the surface is more flat), giving the algorithm inertia (momentum). Alternatively, suppose the gradient values in a given direction oscillate (change sign). Then the smoothed gradient will be small in magnitude and the algorithm will take smaller steps in that direction, damping oscillations.</p>
