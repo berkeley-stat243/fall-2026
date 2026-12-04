@@ -762,3 +762,388 @@ Another common strategy when fitting neural networks is to normalize the values 
 
 One way to think about the effect of batch normalization is that it keeps the magnitudes and spread of the hidden unit values stable over the iterations, reducing what one might think of as a sort of 'covariate shift' within the model. This could happen because the hidden unit values are constantly changing as the optimization updates the parameters (the weights). 
 
+# 3. Reinforcement Learning
+
+So far we've fit models to data we already had. What happens when a model's predictions guide a decision, and that decision determines which observation we get next?
+
+Suppose a delivery robot starts one move from the west desk and three moves from the east desk. It has one package. Delivering it to the west desk earns 2 points, delivering it to the east desk earns 5, and each move along the way earns 0. Which way should it go?
+
+```{python}
+#| label: plot-rl-hallway
+#| output: false
+#| code-fold: true
+#| code-summary: "Show plotting code"
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.patches import Rectangle
+
+plt.rcParams.update({"axes.spines.top": False, "axes.spines.right": False, "font.size": 11})
+west, east, ink = "#A74717", "#176A86", "#243845"
+positions = ["West desk", "Start", "Hall A", "Hall B", "East desk"]
+fills = ["#F9E8D9", "#E6EAEF", "white", "white", "#DCEFF4"]
+
+fig, ax = plt.subplots(figsize=(8, 2.0), constrained_layout=True)
+for x, (label, fill) in enumerate(zip(positions, fills)):
+    ax.add_patch(Rectangle((x - 0.48, -0.20), 0.96, 0.40,
+                           facecolor=fill, edgecolor="#82949C"))
+    ax.text(x, 0, label, ha="center", va="center", weight="bold", color=ink)
+
+def draw_move(start, end, height, label, color):
+    ax.annotate("", xy=(end, height), xytext=(start, height),
+                arrowprops={"arrowstyle": "->", "color": color, "lw": 2})
+    offset = 0.17 if height > 0 else -0.17
+    ax.text((start + end) / 2, height + offset, label, ha="center", va="center",
+            color=color, weight="bold")
+
+draw_move(1, 0, -0.30, "+2", west)
+for state, label in zip((1, 2, 3), ("0", "0", "+5")):
+    draw_move(state, state + 1, 0.31, label, east)
+ax.set(xlim=(-0.53, 4.53), ylim=(-0.65, 0.65))
+ax.axis("off")
+fig.savefig("rl/rl-hallway.png", dpi=180, bbox_inches="tight")
+plt.close(fig)
+```
+
+![](rl/rl-hallway.png){fig-alt="Five positions in a row: west desk, start, hall A, hall B, east desk. One left move earns 2 points. Three right moves earn 0, 0, and 5." width=100%}
+
+The robot is the *agent*. At time $t$ it observes its *state* $S_t$ (its position) and chooses an *action* $A_t$ (left or right). The *environment* gives it a reward $R_{t+1}$ and its next state $S_{t+1}$. One trip from start to delivery is an *episode*. A *policy* specifies how the agent chooses an action in each state. For instance, “always go right” is one policy we could try.
+
+## What are we trying to maximize?
+
+We want to maximize the expected *return* from Start, averaging over any randomness in the policy or the environment. The return adds up the rewards that follow a decision. A discount factor $0\leq\gamma\leq1$ controls how much later rewards count.
+
+$$
+G_t = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \cdots
+$$
+
+The sum stops at delivery. Going straight west gives a return of 2. Going straight east gives $0 + \gamma\,0 + \gamma^2\,5$. At $\gamma=0.5$ that's only 1.25. At $\gamma=0.8$ it's 3.2, so we'd go east even though the first move earns nothing.
+
+```{python}
+#| label: plot-rl-return
+#| output: false
+#| code-fold: true
+#| code-summary: "Show plotting code"
+discounts = np.linspace(0, 1, 201)
+crossover = np.sqrt(2 / 5)
+
+fig, ax = plt.subplots(figsize=(8, 3.3), constrained_layout=True)
+ax.plot(discounts, 5 * discounts**2, color=east, lw=2.5, label="Straight east")
+ax.axhline(2, color=west, ls="--", lw=2, label="Straight west")
+ax.axvline(crossover, color="#A9B5BA", ls=":", zorder=0)
+ax.plot(crossover, 2, "o", markerfacecolor="white", markeredgecolor=ink)
+ax.set(xlim=(0, 1), ylim=(-0.1, 5.2), xlabel=r"Discount factor $\gamma$",
+       ylabel="Return from Start")
+ax.legend(loc="upper left", frameon=False)
+fig.savefig("rl/rl-return.png", dpi=180, bbox_inches="tight")
+plt.close(fig)
+```
+
+![](rl/rl-return.png){fig-alt="The west route's return stays at 2. The east route's return rises from 0 to 5 and overtakes west at a discount factor of about 0.63." width=100%}
+
+## Learning from one move at a time
+
+We could compare the two routes on paper because we knew what both desks paid. Suppose the robot only finds out what a desk pays by delivering a package. How could it learn that its first move east was worthwhile?
+
+In *Q-learning* we can keep a table with one estimate $Q(s,a)$ per state and action. We're estimating the expected return from taking action $a$ in state $s$ and choosing optimally thereafter. After a move from $s$ to $s'$ that earns $r$, we update just the entry for the move we took.
+
+$$
+\begin{aligned}
+y &= r + \gamma \max_{a'} Q(s',a'), \\
+Q(s,a) &\leftarrow Q(s,a) + \alpha\big[y - Q(s,a)\big].
+\end{aligned}
+$$
+
+The target $y$ combines the reward we observed with our best estimate of what's available one move later. At a desk the episode is over, so $y=r$. As in SGD, $\alpha$ is the learning rate.
+
+Let's start all entries at zero, set $\gamma=0.8$ and take $\alpha=1$ so we can see each update in full. Suppose we send the robot straight east three times, updating after each move.
+
+```{python}
+#| label: plot-rl-updates
+#| output: false
+#| code-fold: true
+#| code-summary: "Show updates and plotting code"
+# Rows are hallway positions. Columns 0 and 1 represent left and right.
+left, right = 0, 1
+reward = [2, 0, 0, 0, 5]
+gamma = 0.8
+
+def update_q(q, state, action, next_state):
+    # Alpha is 1. The Q-values in the two terminal rows stay at zero.
+    q[state, action] = reward[next_state] + gamma * q[next_state].max()
+
+q = np.zeros((len(positions), 2))
+right_values = np.zeros((3, 4))
+for trip in range(1, 4):
+    for state in (1, 2, 3):
+        update_q(q, state, right, state + 1)
+    right_values[:, trip] = q[1:4, right]
+
+fig, ax = plt.subplots(figsize=(8, 2.5), constrained_layout=True)
+ax.axis("off")
+table = ax.table(
+    cellText=[[f"{value:g}" for value in row] for row in right_values],
+    cellColours=np.where(right_values > 0, "#CDE6EF", "#F0F2F3"),
+    rowLabels=[f"{position}, go right" for position in positions[1:4]],
+    colLabels=["Before", "After trip 1", "After trip 2", "After trip 3"],
+    cellLoc="center", bbox=(0.21, 0.04, 0.78, 0.92)
+)
+table.auto_set_font_size(False)
+table.set_fontsize(11)
+for (row, col), cell in table.get_celld().items():
+    cell.set_edgecolor("white")
+    cell.set_linewidth(3)
+    cell.get_text().set_color(ink)
+    if col >= 0:
+        cell.get_text().set_weight("bold")
+fig.savefig("rl/rl-updates.png", dpi=180, bbox_inches="tight")
+plt.close(fig)
+```
+
+![](rl/rl-updates.png){fig-alt="After trip one only going right from Hall B has positive value, 5. Trip two gives going right from Hall A a value of 4. Trip three gives going right from Start a value of 3.2." width=100%}
+
+On trip 1, only the last move has a positive target. On trip 2, moving right from Hall A has target $0+0.8(5)=4$. By trip 3, the estimate for going right from Start is 3.2. The estimate for going left is still zero. The robot has never tried it.
+
+## How does the robot discover the other desk?
+
+Suppose the robot always takes the action with the largest current $Q$ and breaks ties by going left. Starting from zeros, it goes west, earns 2, and goes west again on the next trip. It could do this forever. An *$\epsilon$-greedy policy* explores by picking a uniformly random action with probability $\epsilon$. The rest of the time it takes the action with the largest estimate.
+
+```{python}
+#| label: plot-rl-exploration
+#| output: false
+#| code-fold: true
+#| code-summary: "Show simulation and plotting code"
+def learn_route(epsilon, trips, rng):
+    q = np.zeros((len(positions), 2))
+    prefers_east = np.zeros(trips + 1, dtype=bool)
+    for trip in range(1, trips + 1):
+        state = 1  # Start
+        while state in (1, 2, 3):
+            if rng.random() < epsilon:
+                action = rng.integers(2)
+            else:
+                action = q[state].argmax()  # A tie selects left, column 0.
+            next_state = state + (-1 if action == left else 1)
+            update_q(q, state, action, next_state)
+            state = next_state
+        prefers_east[trip] = q[1, right] > q[1, left]
+    return prefers_east
+
+rng = np.random.default_rng(243)
+trips = 400
+runs = np.array([learn_route(0.4, trips, rng) for _ in range(200)])
+with_exploration = runs.mean(axis=0)
+without_exploration = learn_route(0, trips, rng)
+
+fig, ax = plt.subplots(figsize=(8, 3.5), constrained_layout=True)
+ax.step(range(trips + 1), 100 * with_exploration, where="post", color=east, lw=2.5,
+        label="Explore on 40% of moves")
+ax.plot(range(trips + 1), 100 * without_exploration, color=west, ls="--", lw=2,
+        label="Always greedy")
+ax.set(xlim=(0, trips), ylim=(-2, 103), xlabel="Training trips completed",
+       ylabel="Prefer east at Start (%)")
+ax.legend(loc="center right", frameon=False)
+fig.savefig("rl/rl-exploration.png", dpi=180, bbox_inches="tight")
+plt.close(fig)
+```
+
+![](rl/rl-exploration.png){fig-alt="The share of trained robots that would go right from Start remains zero without exploration. With exploration, that share rises as the robots complete more trips." width=100%}
+
+After each trip we ask what the robot would do at Start if we turned exploration off. After 400 trips, the robot prefers east in 199 of the 200 runs trained with exploration. A random move can delay a delivery, but it can also reveal a desk the robot would otherwise never visit.
+
+What if the state were an image from the robot's camera? A table with an entry for every possible image and action would be impractical. A *deep Q-network* takes an image as input and predicts one Q-value per action. Now we can use the minibatch SGD from Section 1. We sample a batch of recorded moves, compute a target $y$ for each, and hold those targets fixed while taking a gradient step on the batch average of $(y-Q_\theta(s,a))^2$. As the estimates change, so do the robot's decisions and the data it collects.
+
+## Balancing an inverted pendulum {#cartpole}
+
+Try balancing a broom upright on your palm. When it starts to tip right, you'd move your hand to the right to catch it. But what if it's leaning right and *already rotating back* toward vertical? Both the angle and the angular velocity matter.
+
+In *CartPole*, a cart plays the role of your hand. Every 0.02 seconds the policy observes the cart's position $x$ and velocity $v$, along with the pole's angle $\theta$ and angular velocity $\omega$. It chooses whether to push the cart left or right. Each step earns 1 point. The episode ends when the pole tilts more than $12^\circ$, the cart moves more than 2.4 meters from center, or 10 seconds elapse. With $\gamma=1$, keeping the pole balanced on the track for all 500 steps earns a return of 500. [CartPole environment description](https://gymnasium.farama.org/environments/classic_control/cart_pole/)
+
+### Learning a policy directly
+
+In the hallway we estimated the value of each action. Here let's optimize the rule for choosing an action directly. Write the state as $s=(x,v,\theta,\omega)$. Our policy pushes right if $w^\top s>0$ and left otherwise. How could we learn the four weights in $w$ using only the episode returns?
+
+We start with a normal distribution centered at zero for each weight. In each training round we draw 20 candidate weight vectors and try each one from the same six starting states. We keep the five with the highest total return across those starts and use their weights to update the mean and spread of each distribution. This is the *cross-entropy method*. After each round we can try out the policy given by the new mean weights.
+
+From the `units` directory, run `python3 rl/cartpole.py rl/results` to reproduce the experiment. The script saves the trajectories for all three videos and the scores from the held-out starts. [Download cartpole.py](rl/cartpole.py){download="cartpole.py"}
+
+Here `rollout(weights, start)` runs one episode and returns its score and, optionally, its trajectory. Let's train the policy, saving the mean weights after each round so we can replay them.
+
+```{python}
+#| label: cartpole-simulator
+#| code-fold: true
+#| code-summary: "Show the CartPole simulator and episode code"
+import math
+import random
+import statistics
+
+TIME_STEP = 0.02  # seconds
+MAX_STEPS = 500
+ANGLE_LIMIT = math.radians(12)
+POSITION_LIMIT = 2.4  # meters from the center of the track
+VIDEO_START = (0.0, 0.0, math.radians(3), 0.0)
+
+
+def advance(state, action):
+    """Advance one Euler step. Positive angles lean right and +1 pushes right."""
+    position, velocity, angle, angular_velocity = state
+    cart_mass, pole_mass, half_length = 1.0, 0.1, 0.5
+    total_mass = cart_mass + pole_mass
+    pole_mass_length = pole_mass * half_length
+    force = 10 * action
+    cosine, sine = math.cos(angle), math.sin(angle)
+
+    acceleration_term = (force + pole_mass_length * angular_velocity**2 * sine) / total_mass
+    angular_acceleration = (9.8 * sine - cosine * acceleration_term) / (
+        half_length * (4 / 3 - pole_mass * cosine**2 / total_mass)
+    )
+    acceleration = acceleration_term - pole_mass_length * angular_acceleration * cosine / total_mass
+    return (
+        position + TIME_STEP * velocity,
+        velocity + TIME_STEP * acceleration,
+        angle + TIME_STEP * angular_velocity,
+        angular_velocity + TIME_STEP * angular_acceleration,
+    )
+
+
+def rollout(weights, start, record=False):
+    """Run one policy. One reward per step makes the return the episode length."""
+    state = start
+    trajectory = []
+    for steps in range(1, MAX_STEPS + 1):
+        score = sum(weight * value for weight, value in zip(weights, state))
+        action = 1 if score > 0 else -1
+        if record:
+            trajectory.append((*state, action))
+
+        state = advance(state, action)
+        position, _, angle, _ = state
+        if abs(position) > POSITION_LIMIT or abs(angle) > ANGLE_LIMIT:
+            break
+    if record:
+        trajectory.append((*state, None))  # No further action after the last state.
+    return steps, trajectory
+
+
+def draw_starts(rng, count):
+    return [tuple(rng.uniform(-0.05, 0.05) for _ in range(4)) for _ in range(count)]
+```
+
+```{python}
+#| label: cartpole-policy-training
+#| code-fold: true
+def train():
+    rng = random.Random(243)
+    means = [0.0] * 4
+    standard_deviations = [1.0] * 4
+    policies = [means]
+
+    for _ in range(2):
+        starts = draw_starts(rng, 6)  # All candidates face the same starts this round.
+        candidates = [
+            [rng.gauss(mean, sd) for mean, sd in zip(means, standard_deviations)]
+            for _ in range(20)
+        ]
+
+        def total_return(weights):
+            return sum(rollout(weights, start)[0] for start in starts)
+
+        best_five = sorted(candidates, key=total_return, reverse=True)[:5]
+        means = [statistics.mean(values) for values in zip(*best_five)]
+        # A small floor keeps each weight open to further exploration.
+        standard_deviations = [max(0.08, statistics.pstdev(values)) for values in zip(*best_five)]
+        policies.append(means)
+    return policies
+
+policies = train()
+for round_id, weights in enumerate(policies):
+    episode_return, _ = rollout(weights, VIDEO_START)
+    print(f"Round {round_id}: weights = {[round(w, 2) for w in weights]}, return = {episode_return}")
+```
+
+The third weight multiplies the pole angle. At the start of each video the other three inputs are zero, so the change in that one weight explains why the trained cart's first push goes right.
+
+### Watch the policy change
+
+Play the three clips in order. Each starts with the cart at rest in the center and the pole leaning $3^\circ$ right. We hold the weights fixed during each clip. The arrow shows the push the policy chooses, and the trace shows what happens to the angle. In the middle clip, watch the cart as well as the pole. What ends the episode?
+
+::: {.panel-tabset}
+
+#### Before training
+
+```{=html}
+<video controls playsinline preload="metadata" width="880" height="516" style="max-width: 100%; height: auto;" poster="rl/cartpole-untrained-poster.png" aria-label="Untrained policy pushing left as the pole tips right.">
+  <source src="rl/cartpole-untrained.mp4" type="video/mp4">
+  <img src="rl/cartpole-untrained-poster.png" alt="Starting position: the cart is centered and the pole leans three degrees to the right.">
+</video>
+```
+
+::: {.content-visible unless-format="html"}
+![](rl/cartpole-untrained-result.png){fig-alt="The untrained cart pushes left as the pole crosses the angle limit at 0.16 seconds." width=100%}
+:::
+
+All four weights are zero, so the cart always pushes left. The pole crosses the angle limit in 0.16 seconds, earning 8 points. This clip plays at one-tenth speed.
+
+#### After one round
+
+```{=html}
+<video controls playsinline preload="metadata" width="880" height="516" style="max-width: 100%; height: auto;" poster="rl/cartpole-round-1-poster.png" aria-label="Policy after one round catching the pole, then drifting to the right edge of the track.">
+  <source src="rl/cartpole-round-1.mp4" type="video/mp4">
+  <img src="rl/cartpole-round-1-poster.png" alt="Starting position: the cart is centered and the pole leans three degrees to the right.">
+</video>
+```
+
+::: {.content-visible unless-format="html"}
+![](rl/cartpole-round-1-result.png){fig-alt="After one training round the cart reaches the right edge after 4.62 seconds." width=100%}
+:::
+
+The cart catches the pole and keeps it nearly upright for several seconds. Then the cart drifts past the right edge. When the episode ends at 4.62 seconds (231 points), the pole is still within its angle limit.
+
+#### After two rounds
+
+```{=html}
+<video controls playsinline preload="metadata" width="880" height="516" style="max-width: 100%; height: auto;" poster="rl/cartpole-round-2-poster.png" aria-label="Policy after two rounds making small corrections near the center for the full ten seconds.">
+  <source src="rl/cartpole-round-2.mp4" type="video/mp4">
+  <img src="rl/cartpole-round-2-poster.png" alt="Starting position: the cart is centered and the pole leans three degrees to the right.">
+</video>
+```
+
+::: {.content-visible unless-format="html"}
+![](rl/cartpole-round-2-result.png){fig-alt="After two training rounds the cart balances near the center for the full 10 seconds." width=100%}
+:::
+
+Watch the push direction once the pole looks steady. The policy keeps switching directions, making small corrections that keep the cart near the center. It reaches the 10-second limit and earns all 500 points.
+
+:::
+
+Would we see the same improvement from other starting positions? Let's try each policy on the same 100 new starting states. Pick a time on the horizontal axis below. The height of a curve tells us what percentage of episodes lasted at least that long.
+
+```{python}
+#| label: plot-rl-cartpole-evaluation
+#| output: false
+#| code-fold: true
+#| code-summary: "Show plotting code"
+test_starts = draw_starts(random.Random(2026), 100)
+time_steps = np.arange(MAX_STEPS + 1)
+checkpoints = [
+    ("Before training", west, ":"),
+    ("After one round", "#545C72", "--"),
+    ("After two rounds", east, "-"),
+]
+
+fig, ax = plt.subplots(figsize=(8, 3.4), constrained_layout=True)
+for weights, (label, color, line_style) in zip(policies, checkpoints):
+    lengths = np.array([rollout(weights, start)[0] for start in test_starts])
+    percent_reaching = [100 * np.mean(lengths >= step) for step in time_steps]
+    ax.step(time_steps * TIME_STEP, percent_reaching, where="pre", label=label,
+            color=color, linestyle=line_style, linewidth=2.5)
+
+ax.set(xlabel="Seconds into episode", ylabel="Episodes reaching this time (%)",
+       xlim=(-0.1, 10.1), ylim=(-3, 103))
+ax.legend(loc="center", frameon=False)
+fig.savefig("rl/rl-cartpole-evaluation.png", dpi=180, bbox_inches="tight")
+plt.close(fig)
+```
+
+![](rl/rl-cartpole-evaluation.png){fig-alt="All untrained episodes end within the first second. After one training round 73 of 100 episodes reach ten seconds. After two rounds all 100 do." width=100%}
+
+The middle clip shows one way the first update can fall short, yet that same policy balances for all 10 seconds on 73 of the 100 starts. After two rounds it reaches the time limit on all 100. The video lets us see *how* a policy succeeds or fails. Repeating the experiment tells us *how often*.
