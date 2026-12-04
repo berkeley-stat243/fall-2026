@@ -237,7 +237,7 @@
         - type: "Quiz"
           id: "8alt"
           name: "PS 8 Quiz Makeup/Retake"
-	  href: "https://calendar.app.google/RxuyhgJuSx655JP3A"
+          href: "https://calendar.app.google/RxuyhgJuSx655JP3A"
 - week: 17
   days:
     - date: "Wed Dec 16"
