@@ -79,7 +79,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-15634bcf2e68342d4ad2dfa704d543f6.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-c76de970100924db865b47fb8ebce624.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-5ccff1c195be9b0cbed43f4482a7e16e.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 <script id="quarto-search-options" type="application/json">{
   "location": "sidebar",
   "copy-button": false,
@@ -495,6 +495,17 @@ window.Quarto = {
   <li><a href="#local-optima" id="toc-local-optima" class="nav-link" data-scroll-target="#local-optima">Local optima</a></li>
   <li><a href="#hyperparameter-tuning" id="toc-hyperparameter-tuning" class="nav-link" data-scroll-target="#hyperparameter-tuning">Hyperparameter tuning</a></li>
   <li><a href="#batch-normalization" id="toc-batch-normalization" class="nav-link" data-scroll-target="#batch-normalization">Batch normalization</a></li>
+  </ul></li>
+  </ul></li>
+  <li><a href="#reinforcement-learning" id="toc-reinforcement-learning" class="nav-link" data-scroll-target="#reinforcement-learning">3. Reinforcement Learning</a>
+  <ul class="collapse">
+  <li><a href="#what-are-we-trying-to-maximize" id="toc-what-are-we-trying-to-maximize" class="nav-link" data-scroll-target="#what-are-we-trying-to-maximize">What are we trying to maximize?</a></li>
+  <li><a href="#learning-from-one-move-at-a-time" id="toc-learning-from-one-move-at-a-time" class="nav-link" data-scroll-target="#learning-from-one-move-at-a-time">Learning from one move at a time</a></li>
+  <li><a href="#how-does-the-robot-discover-the-other-desk" id="toc-how-does-the-robot-discover-the-other-desk" class="nav-link" data-scroll-target="#how-does-the-robot-discover-the-other-desk">How does the robot discover the other desk?</a></li>
+  <li><a href="#cartpole" id="toc-cartpole" class="nav-link" data-scroll-target="#cartpole">Balancing an inverted pendulum</a>
+  <ul class="collapse">
+  <li><a href="#learning-a-policy-directly" id="toc-learning-a-policy-directly" class="nav-link" data-scroll-target="#learning-a-policy-directly">Learning a policy directly</a></li>
+  <li><a href="#watch-the-policy-change" id="toc-watch-the-policy-change" class="nav-link" data-scroll-target="#watch-the-policy-change">Watch the policy change</a></li>
   </ul></li>
   </ul></li>
   </ul>
@@ -1150,6 +1161,357 @@ x_{t+1}=x_{t} - \alpha_{t} \frac{v_{t+1}}{\sqrt{S_{t+1}}+\epsilon}
 <h3 class="anchored" data-anchor-id="batch-normalization">Batch normalization</h3>
 <p>Another common strategy when fitting neural networks is to normalize the values of the hidden units (usually before passing through the activation function) to have a particular layer-specific mean and variance (that might be learned during training). The intuition is similar to that for normalizing the inputs – to have all the predictors on the same scale and hopefully have more spherical objective function contours.</p>
 <p>One way to think about the effect of batch normalization is that it keeps the magnitudes and spread of the hidden unit values stable over the iterations, reducing what one might think of as a sort of ‘covariate shift’ within the model. This could happen because the hidden unit values are constantly changing as the optimization updates the parameters (the weights).</p>
+</section>
+</section>
+</section>
+<section id="reinforcement-learning" class="level1">
+<h1>3. Reinforcement Learning</h1>
+<p>So far we’ve fit models to data we already had. What happens when a model’s predictions guide a decision, and that decision determines which observation we get next?</p>
+<p>Suppose a delivery robot starts one move from the west desk and three moves from the east desk. It has one package. Delivering it to the west desk earns 2 points, delivering it to the east desk earns 5, and each move along the way earns 0. Which way should it go?</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> matplotlib.pyplot <span class="im">as</span> plt</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> matplotlib.patches <span class="im">import</span> Rectangle</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>plt.rcParams.update({<span class="st">"axes.spines.top"</span>: <span class="va">False</span>, <span class="st">"axes.spines.right"</span>: <span class="va">False</span>, <span class="st">"font.size"</span>: <span class="dv">11</span>})</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>west, east, ink <span class="op">=</span> <span class="st">"#A74717"</span>, <span class="st">"#176A86"</span>, <span class="st">"#243845"</span></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>positions <span class="op">=</span> [<span class="st">"West desk"</span>, <span class="st">"Start"</span>, <span class="st">"Hall A"</span>, <span class="st">"Hall B"</span>, <span class="st">"East desk"</span>]</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>fills <span class="op">=</span> [<span class="st">"#F9E8D9"</span>, <span class="st">"#E6EAEF"</span>, <span class="st">"white"</span>, <span class="st">"white"</span>, <span class="st">"#DCEFF4"</span>]</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">2.0</span>), constrained_layout<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> x, (label, fill) <span class="kw">in</span> <span class="bu">enumerate</span>(<span class="bu">zip</span>(positions, fills)):</span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>    ax.add_patch(Rectangle((x <span class="op">-</span> <span class="fl">0.48</span>, <span class="op">-</span><span class="fl">0.20</span>), <span class="fl">0.96</span>, <span class="fl">0.40</span>,</span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>                           facecolor<span class="op">=</span>fill, edgecolor<span class="op">=</span><span class="st">"#82949C"</span>))</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>    ax.text(x, <span class="dv">0</span>, label, ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>, weight<span class="op">=</span><span class="st">"bold"</span>, color<span class="op">=</span>ink)</span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> draw_move(start, end, height, label, color):</span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>    ax.annotate(<span class="st">""</span>, xy<span class="op">=</span>(end, height), xytext<span class="op">=</span>(start, height),</span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>                arrowprops<span class="op">=</span>{<span class="st">"arrowstyle"</span>: <span class="st">"-&gt;"</span>, <span class="st">"color"</span>: color, <span class="st">"lw"</span>: <span class="dv">2</span>})</span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>    offset <span class="op">=</span> <span class="fl">0.17</span> <span class="cf">if</span> height <span class="op">&gt;</span> <span class="dv">0</span> <span class="cf">else</span> <span class="op">-</span><span class="fl">0.17</span></span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a>    ax.text((start <span class="op">+</span> end) <span class="op">/</span> <span class="dv">2</span>, height <span class="op">+</span> offset, label, ha<span class="op">=</span><span class="st">"center"</span>, va<span class="op">=</span><span class="st">"center"</span>,</span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a>            color<span class="op">=</span>color, weight<span class="op">=</span><span class="st">"bold"</span>)</span>
+<span id="cb11-22"><a href="#cb11-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-23"><a href="#cb11-23" aria-hidden="true" tabindex="-1"></a>draw_move(<span class="dv">1</span>, <span class="dv">0</span>, <span class="op">-</span><span class="fl">0.30</span>, <span class="st">"+2"</span>, west)</span>
+<span id="cb11-24"><a href="#cb11-24" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> state, label <span class="kw">in</span> <span class="bu">zip</span>((<span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">3</span>), (<span class="st">"0"</span>, <span class="st">"0"</span>, <span class="st">"+5"</span>)):</span>
+<span id="cb11-25"><a href="#cb11-25" aria-hidden="true" tabindex="-1"></a>    draw_move(state, state <span class="op">+</span> <span class="dv">1</span>, <span class="fl">0.31</span>, label, east)</span>
+<span id="cb11-26"><a href="#cb11-26" aria-hidden="true" tabindex="-1"></a>ax.<span class="bu">set</span>(xlim<span class="op">=</span>(<span class="op">-</span><span class="fl">0.53</span>, <span class="fl">4.53</span>), ylim<span class="op">=</span>(<span class="op">-</span><span class="fl">0.65</span>, <span class="fl">0.65</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>ax.axis(<span class="st">"off"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>fig.savefig(<span class="st">"rl/rl-hallway.png"</span>, dpi<span class="op">=</span><span class="dv">180</span>, bbox_inches<span class="op">=</span><span class="st">"tight"</span>)</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>plt.close(fig)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<p><img src="rl/rl-hallway.png" class="img-fluid" style="width:100.0%" alt="Five positions in a row: west desk, start, hall A, hall B, east desk. One left move earns 2 points. Three right moves earn 0, 0, and 5."></p>
+<p>The robot is the <em>agent</em>. At time <span class="math inline">\(t\)</span> it observes its <em>state</em> <span class="math inline">\(S_t\)</span> (its position) and chooses an <em>action</em> <span class="math inline">\(A_t\)</span> (left or right). The <em>environment</em> gives it a reward <span class="math inline">\(R_{t+1}\)</span> and its next state <span class="math inline">\(S_{t+1}\)</span>. One trip from start to delivery is an <em>episode</em>. A <em>policy</em> specifies how the agent chooses an action in each state. For instance, “always go right” is one policy we could try.</p>
+<section id="what-are-we-trying-to-maximize" class="level2">
+<h2 class="anchored" data-anchor-id="what-are-we-trying-to-maximize">What are we trying to maximize?</h2>
+<p>We want to maximize the expected <em>return</em> from Start, averaging over any randomness in the policy or the environment. The return adds up the rewards that follow a decision. A discount factor <span class="math inline">\(0\leq\gamma\leq1\)</span> controls how much later rewards count.</p>
+<p><span class="math display">\[
+G_t = R_{t+1} + \gamma R_{t+2} + \gamma^2 R_{t+3} + \cdots
+\]</span></p>
+<p>The sum stops at delivery. Going straight west gives a return of 2. Going straight east gives <span class="math inline">\(0 + \gamma\,0 + \gamma^2\,5\)</span>. At <span class="math inline">\(\gamma=0.5\)</span> that’s only 1.25. At <span class="math inline">\(\gamma=0.8\)</span> it’s 3.2, so we’d go east even though the first move earns nothing.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>discounts <span class="op">=</span> np.linspace(<span class="dv">0</span>, <span class="dv">1</span>, <span class="dv">201</span>)</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>crossover <span class="op">=</span> np.sqrt(<span class="dv">2</span> <span class="op">/</span> <span class="dv">5</span>)</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">3.3</span>), constrained_layout<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a>ax.plot(discounts, <span class="dv">5</span> <span class="op">*</span> discounts<span class="op">**</span><span class="dv">2</span>, color<span class="op">=</span>east, lw<span class="op">=</span><span class="fl">2.5</span>, label<span class="op">=</span><span class="st">"Straight east"</span>)</span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>ax.axhline(<span class="dv">2</span>, color<span class="op">=</span>west, ls<span class="op">=</span><span class="st">"--"</span>, lw<span class="op">=</span><span class="dv">2</span>, label<span class="op">=</span><span class="st">"Straight west"</span>)</span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>ax.axvline(crossover, color<span class="op">=</span><span class="st">"#A9B5BA"</span>, ls<span class="op">=</span><span class="st">":"</span>, zorder<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>ax.plot(crossover, <span class="dv">2</span>, <span class="st">"o"</span>, markerfacecolor<span class="op">=</span><span class="st">"white"</span>, markeredgecolor<span class="op">=</span>ink)</span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>ax.<span class="bu">set</span>(xlim<span class="op">=</span>(<span class="dv">0</span>, <span class="dv">1</span>), ylim<span class="op">=</span>(<span class="op">-</span><span class="fl">0.1</span>, <span class="fl">5.2</span>), xlabel<span class="op">=</span><span class="vs">r"Discount factor </span><span class="dv">$</span><span class="er">\</span><span class="vs">gamma</span><span class="dv">$</span><span class="vs">"</span>,</span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>       ylabel<span class="op">=</span><span class="st">"Return from Start"</span>)</span>
+<span id="cb14-11"><a href="#cb14-11" aria-hidden="true" tabindex="-1"></a>ax.legend(loc<span class="op">=</span><span class="st">"upper left"</span>, frameon<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb14-12"><a href="#cb14-12" aria-hidden="true" tabindex="-1"></a>fig.savefig(<span class="st">"rl/rl-return.png"</span>, dpi<span class="op">=</span><span class="dv">180</span>, bbox_inches<span class="op">=</span><span class="st">"tight"</span>)</span>
+<span id="cb14-13"><a href="#cb14-13" aria-hidden="true" tabindex="-1"></a>plt.close(fig)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<p><img src="rl/rl-return.png" class="img-fluid" style="width:100.0%" alt="The west route's return stays at 2. The east route's return rises from 0 to 5 and overtakes west at a discount factor of about 0.63."></p>
+</section>
+<section id="learning-from-one-move-at-a-time" class="level2">
+<h2 class="anchored" data-anchor-id="learning-from-one-move-at-a-time">Learning from one move at a time</h2>
+<p>We could compare the two routes on paper because we knew what both desks paid. Suppose the robot only finds out what a desk pays by delivering a package. How could it learn that its first move east was worthwhile?</p>
+<p>In <em>Q-learning</em> we can keep a table with one estimate <span class="math inline">\(Q(s,a)\)</span> per state and action. We’re estimating the expected return from taking action <span class="math inline">\(a\)</span> in state <span class="math inline">\(s\)</span> and choosing optimally thereafter. After a move from <span class="math inline">\(s\)</span> to <span class="math inline">\(s'\)</span> that earns <span class="math inline">\(r\)</span>, we update just the entry for the move we took.</p>
+<p><span class="math display">\[
+\begin{aligned}
+y &amp;= r + \gamma \max_{a'} Q(s',a'), \\
+Q(s,a) &amp;\leftarrow Q(s,a) + \alpha\big[y - Q(s,a)\big].
+\end{aligned}
+\]</span></p>
+<p>The target <span class="math inline">\(y\)</span> combines the reward we observed with our best estimate of what’s available one move later. At a desk the episode is over, so <span class="math inline">\(y=r\)</span>. As in SGD, <span class="math inline">\(\alpha\)</span> is the learning rate.</p>
+<p>Let’s start all entries at zero, set <span class="math inline">\(\gamma=0.8\)</span> and take <span class="math inline">\(\alpha=1\)</span> so we can see each update in full. Suppose we send the robot straight east three times, updating after each move.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show updates and plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Rows are hallway positions. Columns 0 and 1 represent left and right.</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>left, right <span class="op">=</span> <span class="dv">0</span>, <span class="dv">1</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>reward <span class="op">=</span> [<span class="dv">2</span>, <span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">0</span>, <span class="dv">5</span>]</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>gamma <span class="op">=</span> <span class="fl">0.8</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> update_q(q, state, action, next_state):</span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Alpha is 1. The Q-values in the two terminal rows stay at zero.</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    q[state, action] <span class="op">=</span> reward[next_state] <span class="op">+</span> gamma <span class="op">*</span> q[next_state].<span class="bu">max</span>()</span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a>q <span class="op">=</span> np.zeros((<span class="bu">len</span>(positions), <span class="dv">2</span>))</span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a>right_values <span class="op">=</span> np.zeros((<span class="dv">3</span>, <span class="dv">4</span>))</span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> trip <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1</span>, <span class="dv">4</span>):</span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> state <span class="kw">in</span> (<span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">3</span>):</span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>        update_q(q, state, right, state <span class="op">+</span> <span class="dv">1</span>)</span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    right_values[:, trip] <span class="op">=</span> q[<span class="dv">1</span>:<span class="dv">4</span>, right]</span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">2.5</span>), constrained_layout<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a>ax.axis(<span class="st">"off"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<details class="code-fold">
+<summary>Show updates and plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>table <span class="op">=</span> ax.table(</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    cellText<span class="op">=</span>[[<span class="ss">f"</span><span class="sc">{</span>value<span class="sc">:g}</span><span class="ss">"</span> <span class="cf">for</span> value <span class="kw">in</span> row] <span class="cf">for</span> row <span class="kw">in</span> right_values],</span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    cellColours<span class="op">=</span>np.where(right_values <span class="op">&gt;</span> <span class="dv">0</span>, <span class="st">"#CDE6EF"</span>, <span class="st">"#F0F2F3"</span>),</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    rowLabels<span class="op">=</span>[<span class="ss">f"</span><span class="sc">{</span>position<span class="sc">}</span><span class="ss">, go right"</span> <span class="cf">for</span> position <span class="kw">in</span> positions[<span class="dv">1</span>:<span class="dv">4</span>]],</span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    colLabels<span class="op">=</span>[<span class="st">"Before"</span>, <span class="st">"After trip 1"</span>, <span class="st">"After trip 2"</span>, <span class="st">"After trip 3"</span>],</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    cellLoc<span class="op">=</span><span class="st">"center"</span>, bbox<span class="op">=</span>(<span class="fl">0.21</span>, <span class="fl">0.04</span>, <span class="fl">0.78</span>, <span class="fl">0.92</span>)</span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>table.auto_set_font_size(<span class="va">False</span>)</span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a>table.set_fontsize(<span class="dv">11</span>)</span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> (row, col), cell <span class="kw">in</span> table.get_celld().items():</span>
+<span id="cb16-11"><a href="#cb16-11" aria-hidden="true" tabindex="-1"></a>    cell.set_edgecolor(<span class="st">"white"</span>)</span>
+<span id="cb16-12"><a href="#cb16-12" aria-hidden="true" tabindex="-1"></a>    cell.set_linewidth(<span class="dv">3</span>)</span>
+<span id="cb16-13"><a href="#cb16-13" aria-hidden="true" tabindex="-1"></a>    cell.get_text().set_color(ink)</span>
+<span id="cb16-14"><a href="#cb16-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> col <span class="op">&gt;=</span> <span class="dv">0</span>:</span>
+<span id="cb16-15"><a href="#cb16-15" aria-hidden="true" tabindex="-1"></a>        cell.get_text().set_weight(<span class="st">"bold"</span>)</span>
+<span id="cb16-16"><a href="#cb16-16" aria-hidden="true" tabindex="-1"></a>fig.savefig(<span class="st">"rl/rl-updates.png"</span>, dpi<span class="op">=</span><span class="dv">180</span>, bbox_inches<span class="op">=</span><span class="st">"tight"</span>)</span>
+<span id="cb16-17"><a href="#cb16-17" aria-hidden="true" tabindex="-1"></a>plt.close(fig)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<p><img src="rl/rl-updates.png" class="img-fluid" style="width:100.0%" alt="After trip one only going right from Hall B has positive value, 5. Trip two gives going right from Hall A a value of 4. Trip three gives going right from Start a value of 3.2."></p>
+<p>On trip 1, only the last move has a positive target. On trip 2, moving right from Hall A has target <span class="math inline">\(0+0.8(5)=4\)</span>. By trip 3, the estimate for going right from Start is 3.2. The estimate for going left is still zero. The robot has never tried it.</p>
+</section>
+<section id="how-does-the-robot-discover-the-other-desk" class="level2">
+<h2 class="anchored" data-anchor-id="how-does-the-robot-discover-the-other-desk">How does the robot discover the other desk?</h2>
+<p>Suppose the robot always takes the action with the largest current <span class="math inline">\(Q\)</span> and breaks ties by going left. Starting from zeros, it goes west, earns 2, and goes west again on the next trip. It could do this forever. An <em><span class="math inline">\(\epsilon\)</span>-greedy policy</em> explores by picking a uniformly random action with probability <span class="math inline">\(\epsilon\)</span>. The rest of the time it takes the action with the largest estimate.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show simulation and plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> learn_route(epsilon, trips, rng):</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    q <span class="op">=</span> np.zeros((<span class="bu">len</span>(positions), <span class="dv">2</span>))</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    prefers_east <span class="op">=</span> np.zeros(trips <span class="op">+</span> <span class="dv">1</span>, dtype<span class="op">=</span><span class="bu">bool</span>)</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> trip <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1</span>, trips <span class="op">+</span> <span class="dv">1</span>):</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>        state <span class="op">=</span> <span class="dv">1</span>  <span class="co"># Start</span></span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>        <span class="cf">while</span> state <span class="kw">in</span> (<span class="dv">1</span>, <span class="dv">2</span>, <span class="dv">3</span>):</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>            <span class="cf">if</span> rng.random() <span class="op">&lt;</span> epsilon:</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>                action <span class="op">=</span> rng.integers(<span class="dv">2</span>)</span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>            <span class="cf">else</span>:</span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>                action <span class="op">=</span> q[state].argmax()  <span class="co"># A tie selects left, column 0.</span></span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>            next_state <span class="op">=</span> state <span class="op">+</span> (<span class="op">-</span><span class="dv">1</span> <span class="cf">if</span> action <span class="op">==</span> left <span class="cf">else</span> <span class="dv">1</span>)</span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a>            update_q(q, state, action, next_state)</span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>            state <span class="op">=</span> next_state</span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>        prefers_east[trip] <span class="op">=</span> q[<span class="dv">1</span>, right] <span class="op">&gt;</span> q[<span class="dv">1</span>, left]</span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> prefers_east</span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a>rng <span class="op">=</span> np.random.default_rng(<span class="dv">243</span>)</span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>trips <span class="op">=</span> <span class="dv">400</span></span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a>runs <span class="op">=</span> np.array([learn_route(<span class="fl">0.4</span>, trips, rng) <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">200</span>)])</span>
+<span id="cb17-20"><a href="#cb17-20" aria-hidden="true" tabindex="-1"></a>with_exploration <span class="op">=</span> runs.mean(axis<span class="op">=</span><span class="dv">0</span>)</span>
+<span id="cb17-21"><a href="#cb17-21" aria-hidden="true" tabindex="-1"></a>without_exploration <span class="op">=</span> learn_route(<span class="dv">0</span>, trips, rng)</span>
+<span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-23"><a href="#cb17-23" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">3.5</span>), constrained_layout<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb17-24"><a href="#cb17-24" aria-hidden="true" tabindex="-1"></a>ax.step(<span class="bu">range</span>(trips <span class="op">+</span> <span class="dv">1</span>), <span class="dv">100</span> <span class="op">*</span> with_exploration, where<span class="op">=</span><span class="st">"post"</span>, color<span class="op">=</span>east, lw<span class="op">=</span><span class="fl">2.5</span>,</span>
+<span id="cb17-25"><a href="#cb17-25" aria-hidden="true" tabindex="-1"></a>        label<span class="op">=</span><span class="st">"Explore on 40</span><span class="sc">% o</span><span class="st">f moves"</span>)</span>
+<span id="cb17-26"><a href="#cb17-26" aria-hidden="true" tabindex="-1"></a>ax.plot(<span class="bu">range</span>(trips <span class="op">+</span> <span class="dv">1</span>), <span class="dv">100</span> <span class="op">*</span> without_exploration, color<span class="op">=</span>west, ls<span class="op">=</span><span class="st">"--"</span>, lw<span class="op">=</span><span class="dv">2</span>,</span>
+<span id="cb17-27"><a href="#cb17-27" aria-hidden="true" tabindex="-1"></a>        label<span class="op">=</span><span class="st">"Always greedy"</span>)</span>
+<span id="cb17-28"><a href="#cb17-28" aria-hidden="true" tabindex="-1"></a>ax.<span class="bu">set</span>(xlim<span class="op">=</span>(<span class="dv">0</span>, trips), ylim<span class="op">=</span>(<span class="op">-</span><span class="dv">2</span>, <span class="dv">103</span>), xlabel<span class="op">=</span><span class="st">"Training trips completed"</span>,</span>
+<span id="cb17-29"><a href="#cb17-29" aria-hidden="true" tabindex="-1"></a>       ylabel<span class="op">=</span><span class="st">"Prefer east at Start (%)"</span>)</span>
+<span id="cb17-30"><a href="#cb17-30" aria-hidden="true" tabindex="-1"></a>ax.legend(loc<span class="op">=</span><span class="st">"center right"</span>, frameon<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb17-31"><a href="#cb17-31" aria-hidden="true" tabindex="-1"></a>fig.savefig(<span class="st">"rl/rl-exploration.png"</span>, dpi<span class="op">=</span><span class="dv">180</span>, bbox_inches<span class="op">=</span><span class="st">"tight"</span>)</span>
+<span id="cb17-32"><a href="#cb17-32" aria-hidden="true" tabindex="-1"></a>plt.close(fig)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<p><img src="rl/rl-exploration.png" class="img-fluid" style="width:100.0%" alt="The share of trained robots that would go right from Start remains zero without exploration. With exploration, that share rises as the robots complete more trips."></p>
+<p>After each trip we ask what the robot would do at Start if we turned exploration off. After 400 trips, the robot prefers east in 199 of the 200 runs trained with exploration. A random move can delay a delivery, but it can also reveal a desk the robot would otherwise never visit.</p>
+<p>What if the state were an image from the robot’s camera? A table with an entry for every possible image and action would be impractical. A <em>deep Q-network</em> takes an image as input and predicts one Q-value per action. Now we can use the minibatch SGD from Section 1. We sample a batch of recorded moves, compute a target <span class="math inline">\(y\)</span> for each, and hold those targets fixed while taking a gradient step on the batch average of <span class="math inline">\((y-Q_\theta(s,a))^2\)</span>. As the estimates change, so do the robot’s decisions and the data it collects.</p>
+</section>
+<section id="cartpole" class="level2">
+<h2 class="anchored" data-anchor-id="cartpole">Balancing an inverted pendulum</h2>
+<p>Try balancing a broom upright on your palm. When it starts to tip right, you’d move your hand to the right to catch it. But what if it’s leaning right and <em>already rotating back</em> toward vertical? Both the angle and the angular velocity matter.</p>
+<p>In <em>CartPole</em>, a cart plays the role of your hand. Every 0.02 seconds the policy observes the cart’s position <span class="math inline">\(x\)</span> and velocity <span class="math inline">\(v\)</span>, along with the pole’s angle <span class="math inline">\(\theta\)</span> and angular velocity <span class="math inline">\(\omega\)</span>. It chooses whether to push the cart left or right. Each step earns 1 point. The episode ends when the pole tilts more than <span class="math inline">\(12^\circ\)</span>, the cart moves more than 2.4 meters from center, or 10 seconds elapse. With <span class="math inline">\(\gamma=1\)</span>, keeping the pole balanced on the track for all 500 steps earns a return of 500. <a href="https://gymnasium.farama.org/environments/classic_control/cart_pole/">CartPole environment description</a></p>
+<section id="learning-a-policy-directly" class="level3">
+<h3 class="anchored" data-anchor-id="learning-a-policy-directly">Learning a policy directly</h3>
+<p>In the hallway we estimated the value of each action. Here let’s optimize the rule for choosing an action directly. Write the state as <span class="math inline">\(s=(x,v,\theta,\omega)\)</span>. Our policy pushes right if <span class="math inline">\(w^\top s&gt;0\)</span> and left otherwise. How could we learn the four weights in <span class="math inline">\(w\)</span> using only the episode returns?</p>
+<p>We start with a normal distribution centered at zero for each weight. In each training round we draw 20 candidate weight vectors and try each one from the same six starting states. We keep the five with the highest total return across those starts and use their weights to update the mean and spread of each distribution. This is the <em>cross-entropy method</em>. After each round we can try out the policy given by the new mean weights.</p>
+<p>From the <code>units</code> directory, run <code>python3 rl/cartpole.py rl/results</code> to reproduce the experiment. The script saves the trajectories for all three videos and the scores from the held-out starts. <a href="rl/cartpole.py" download="cartpole.py">Download cartpole.py</a></p>
+<p>Here <code>rollout(weights, start)</code> runs one episode and returns its score and, optionally, its trajectory. Let’s train the policy, saving the mean weights after each round so we can replay them.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show the CartPole simulator and episode code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> math</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> random</span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> statistics</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>TIME_STEP <span class="op">=</span> <span class="fl">0.02</span>  <span class="co"># seconds</span></span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>MAX_STEPS <span class="op">=</span> <span class="dv">500</span></span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>ANGLE_LIMIT <span class="op">=</span> math.radians(<span class="dv">12</span>)</span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>POSITION_LIMIT <span class="op">=</span> <span class="fl">2.4</span>  <span class="co"># meters from the center of the track</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>VIDEO_START <span class="op">=</span> (<span class="fl">0.0</span>, <span class="fl">0.0</span>, math.radians(<span class="dv">3</span>), <span class="fl">0.0</span>)</span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> advance(state, action):</span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Advance one Euler step. Positive angles lean right and +1 pushes right."""</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>    position, velocity, angle, angular_velocity <span class="op">=</span> state</span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    cart_mass, pole_mass, half_length <span class="op">=</span> <span class="fl">1.0</span>, <span class="fl">0.1</span>, <span class="fl">0.5</span></span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>    total_mass <span class="op">=</span> cart_mass <span class="op">+</span> pole_mass</span>
+<span id="cb18-17"><a href="#cb18-17" aria-hidden="true" tabindex="-1"></a>    pole_mass_length <span class="op">=</span> pole_mass <span class="op">*</span> half_length</span>
+<span id="cb18-18"><a href="#cb18-18" aria-hidden="true" tabindex="-1"></a>    force <span class="op">=</span> <span class="dv">10</span> <span class="op">*</span> action</span>
+<span id="cb18-19"><a href="#cb18-19" aria-hidden="true" tabindex="-1"></a>    cosine, sine <span class="op">=</span> math.cos(angle), math.sin(angle)</span>
+<span id="cb18-20"><a href="#cb18-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-21"><a href="#cb18-21" aria-hidden="true" tabindex="-1"></a>    acceleration_term <span class="op">=</span> (force <span class="op">+</span> pole_mass_length <span class="op">*</span> angular_velocity<span class="op">**</span><span class="dv">2</span> <span class="op">*</span> sine) <span class="op">/</span> total_mass</span>
+<span id="cb18-22"><a href="#cb18-22" aria-hidden="true" tabindex="-1"></a>    angular_acceleration <span class="op">=</span> (<span class="fl">9.8</span> <span class="op">*</span> sine <span class="op">-</span> cosine <span class="op">*</span> acceleration_term) <span class="op">/</span> (</span>
+<span id="cb18-23"><a href="#cb18-23" aria-hidden="true" tabindex="-1"></a>        half_length <span class="op">*</span> (<span class="dv">4</span> <span class="op">/</span> <span class="dv">3</span> <span class="op">-</span> pole_mass <span class="op">*</span> cosine<span class="op">**</span><span class="dv">2</span> <span class="op">/</span> total_mass)</span>
+<span id="cb18-24"><a href="#cb18-24" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb18-25"><a href="#cb18-25" aria-hidden="true" tabindex="-1"></a>    acceleration <span class="op">=</span> acceleration_term <span class="op">-</span> pole_mass_length <span class="op">*</span> angular_acceleration <span class="op">*</span> cosine <span class="op">/</span> total_mass</span>
+<span id="cb18-26"><a href="#cb18-26" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> (</span>
+<span id="cb18-27"><a href="#cb18-27" aria-hidden="true" tabindex="-1"></a>        position <span class="op">+</span> TIME_STEP <span class="op">*</span> velocity,</span>
+<span id="cb18-28"><a href="#cb18-28" aria-hidden="true" tabindex="-1"></a>        velocity <span class="op">+</span> TIME_STEP <span class="op">*</span> acceleration,</span>
+<span id="cb18-29"><a href="#cb18-29" aria-hidden="true" tabindex="-1"></a>        angle <span class="op">+</span> TIME_STEP <span class="op">*</span> angular_velocity,</span>
+<span id="cb18-30"><a href="#cb18-30" aria-hidden="true" tabindex="-1"></a>        angular_velocity <span class="op">+</span> TIME_STEP <span class="op">*</span> angular_acceleration,</span>
+<span id="cb18-31"><a href="#cb18-31" aria-hidden="true" tabindex="-1"></a>    )</span>
+<span id="cb18-32"><a href="#cb18-32" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-33"><a href="#cb18-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-34"><a href="#cb18-34" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> rollout(weights, start, record<span class="op">=</span><span class="va">False</span>):</span>
+<span id="cb18-35"><a href="#cb18-35" aria-hidden="true" tabindex="-1"></a>    <span class="co">"""Run one policy. One reward per step makes the return the episode length."""</span></span>
+<span id="cb18-36"><a href="#cb18-36" aria-hidden="true" tabindex="-1"></a>    state <span class="op">=</span> start</span>
+<span id="cb18-37"><a href="#cb18-37" aria-hidden="true" tabindex="-1"></a>    trajectory <span class="op">=</span> []</span>
+<span id="cb18-38"><a href="#cb18-38" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> steps <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1</span>, MAX_STEPS <span class="op">+</span> <span class="dv">1</span>):</span>
+<span id="cb18-39"><a href="#cb18-39" aria-hidden="true" tabindex="-1"></a>        score <span class="op">=</span> <span class="bu">sum</span>(weight <span class="op">*</span> value <span class="cf">for</span> weight, value <span class="kw">in</span> <span class="bu">zip</span>(weights, state))</span>
+<span id="cb18-40"><a href="#cb18-40" aria-hidden="true" tabindex="-1"></a>        action <span class="op">=</span> <span class="dv">1</span> <span class="cf">if</span> score <span class="op">&gt;</span> <span class="dv">0</span> <span class="cf">else</span> <span class="op">-</span><span class="dv">1</span></span>
+<span id="cb18-41"><a href="#cb18-41" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> record:</span>
+<span id="cb18-42"><a href="#cb18-42" aria-hidden="true" tabindex="-1"></a>            trajectory.append((<span class="op">*</span>state, action))</span>
+<span id="cb18-43"><a href="#cb18-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-44"><a href="#cb18-44" aria-hidden="true" tabindex="-1"></a>        state <span class="op">=</span> advance(state, action)</span>
+<span id="cb18-45"><a href="#cb18-45" aria-hidden="true" tabindex="-1"></a>        position, _, angle, _ <span class="op">=</span> state</span>
+<span id="cb18-46"><a href="#cb18-46" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="bu">abs</span>(position) <span class="op">&gt;</span> POSITION_LIMIT <span class="kw">or</span> <span class="bu">abs</span>(angle) <span class="op">&gt;</span> ANGLE_LIMIT:</span>
+<span id="cb18-47"><a href="#cb18-47" aria-hidden="true" tabindex="-1"></a>            <span class="cf">break</span></span>
+<span id="cb18-48"><a href="#cb18-48" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> record:</span>
+<span id="cb18-49"><a href="#cb18-49" aria-hidden="true" tabindex="-1"></a>        trajectory.append((<span class="op">*</span>state, <span class="va">None</span>))  <span class="co"># No further action after the last state.</span></span>
+<span id="cb18-50"><a href="#cb18-50" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> steps, trajectory</span>
+<span id="cb18-51"><a href="#cb18-51" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-52"><a href="#cb18-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb18-53"><a href="#cb18-53" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> draw_starts(rng, count):</span>
+<span id="cb18-54"><a href="#cb18-54" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> [<span class="bu">tuple</span>(rng.uniform(<span class="op">-</span><span class="fl">0.05</span>, <span class="fl">0.05</span>) <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">4</span>)) <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(count)]</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<div class="cell">
+<details class="code-fold">
+<summary>Code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> train():</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    rng <span class="op">=</span> random.Random(<span class="dv">243</span>)</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    means <span class="op">=</span> [<span class="fl">0.0</span>] <span class="op">*</span> <span class="dv">4</span></span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>    standard_deviations <span class="op">=</span> [<span class="fl">1.0</span>] <span class="op">*</span> <span class="dv">4</span></span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>    policies <span class="op">=</span> [means]</span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-7"><a href="#cb19-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">2</span>):</span>
+<span id="cb19-8"><a href="#cb19-8" aria-hidden="true" tabindex="-1"></a>        starts <span class="op">=</span> draw_starts(rng, <span class="dv">6</span>)  <span class="co"># All candidates face the same starts this round.</span></span>
+<span id="cb19-9"><a href="#cb19-9" aria-hidden="true" tabindex="-1"></a>        candidates <span class="op">=</span> [</span>
+<span id="cb19-10"><a href="#cb19-10" aria-hidden="true" tabindex="-1"></a>            [rng.gauss(mean, sd) <span class="cf">for</span> mean, sd <span class="kw">in</span> <span class="bu">zip</span>(means, standard_deviations)]</span>
+<span id="cb19-11"><a href="#cb19-11" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> _ <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">20</span>)</span>
+<span id="cb19-12"><a href="#cb19-12" aria-hidden="true" tabindex="-1"></a>        ]</span>
+<span id="cb19-13"><a href="#cb19-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-14"><a href="#cb19-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">def</span> total_return(weights):</span>
+<span id="cb19-15"><a href="#cb19-15" aria-hidden="true" tabindex="-1"></a>            <span class="cf">return</span> <span class="bu">sum</span>(rollout(weights, start)[<span class="dv">0</span>] <span class="cf">for</span> start <span class="kw">in</span> starts)</span>
+<span id="cb19-16"><a href="#cb19-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-17"><a href="#cb19-17" aria-hidden="true" tabindex="-1"></a>        best_five <span class="op">=</span> <span class="bu">sorted</span>(candidates, key<span class="op">=</span>total_return, reverse<span class="op">=</span><span class="va">True</span>)[:<span class="dv">5</span>]</span>
+<span id="cb19-18"><a href="#cb19-18" aria-hidden="true" tabindex="-1"></a>        means <span class="op">=</span> [statistics.mean(values) <span class="cf">for</span> values <span class="kw">in</span> <span class="bu">zip</span>(<span class="op">*</span>best_five)]</span>
+<span id="cb19-19"><a href="#cb19-19" aria-hidden="true" tabindex="-1"></a>        <span class="co"># A small floor keeps each weight open to further exploration.</span></span>
+<span id="cb19-20"><a href="#cb19-20" aria-hidden="true" tabindex="-1"></a>        standard_deviations <span class="op">=</span> [<span class="bu">max</span>(<span class="fl">0.08</span>, statistics.pstdev(values)) <span class="cf">for</span> values <span class="kw">in</span> <span class="bu">zip</span>(<span class="op">*</span>best_five)]</span>
+<span id="cb19-21"><a href="#cb19-21" aria-hidden="true" tabindex="-1"></a>        policies.append(means)</span>
+<span id="cb19-22"><a href="#cb19-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> policies</span>
+<span id="cb19-23"><a href="#cb19-23" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb19-24"><a href="#cb19-24" aria-hidden="true" tabindex="-1"></a>policies <span class="op">=</span> train()</span>
+<span id="cb19-25"><a href="#cb19-25" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> round_id, weights <span class="kw">in</span> <span class="bu">enumerate</span>(policies):</span>
+<span id="cb19-26"><a href="#cb19-26" aria-hidden="true" tabindex="-1"></a>    episode_return, _ <span class="op">=</span> rollout(weights, VIDEO_START)</span>
+<span id="cb19-27"><a href="#cb19-27" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="ss">f"Round </span><span class="sc">{</span>round_id<span class="sc">}</span><span class="ss">: weights = </span><span class="sc">{</span>[<span class="bu">round</span>(w, <span class="dv">2</span>) <span class="cf">for</span> w <span class="kw">in</span> weights]<span class="sc">}</span><span class="ss">, return = </span><span class="sc">{</span>episode_return<span class="sc">}</span><span class="ss">"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<div class="cell-output cell-output-stdout">
+<pre><code>Round 0: weights = [0.0, 0.0, 0.0, 0.0], return = 8
+Round 1: weights = [-0.19, 0.1, 1.0, 1.0], return = 231
+Round 2: weights = [-0.06, 0.57, 0.68, 1.37], return = 500</code></pre>
+</div>
+</div>
+<p>The third weight multiplies the pole angle. At the start of each video the other three inputs are zero, so the change in that one weight explains why the trained cart’s first push goes right.</p>
+</section>
+<section id="watch-the-policy-change" class="level3">
+<h3 class="anchored" data-anchor-id="watch-the-policy-change">Watch the policy change</h3>
+<p>Play the three clips in order. Each starts with the cart at rest in the center and the pole leaning <span class="math inline">\(3^\circ\)</span> right. We hold the weights fixed during each clip. The arrow shows the push the policy chooses, and the trace shows what happens to the angle. In the middle clip, watch the cart as well as the pole. What ends the episode?</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Before training</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">After one round</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">After two rounds</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<video controls="" playsinline="" preload="metadata" width="880" height="516" style="max-width: 100%; height: auto;" poster="rl/cartpole-untrained-poster.png" aria-label="Untrained policy pushing left as the pole tips right.">
+  <source src="rl/cartpole-untrained.mp4" type="video/mp4">
+  <img src="rl/cartpole-untrained-poster.png" alt="Starting position: the cart is centered and the pole leans three degrees to the right.">
+</video>
+<p>All four weights are zero, so the cart always pushes left. The pole crosses the angle limit in 0.16 seconds, earning 8 points. This clip plays at one-tenth speed.</p>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<video controls="" playsinline="" preload="metadata" width="880" height="516" style="max-width: 100%; height: auto;" poster="rl/cartpole-round-1-poster.png" aria-label="Policy after one round catching the pole, then drifting to the right edge of the track.">
+  <source src="rl/cartpole-round-1.mp4" type="video/mp4">
+  <img src="rl/cartpole-round-1-poster.png" alt="Starting position: the cart is centered and the pole leans three degrees to the right.">
+</video>
+<p>The cart catches the pole and keeps it nearly upright for several seconds. Then the cart drifts past the right edge. When the episode ends at 4.62 seconds (231 points), the pole is still within its angle limit.</p>
+</div>
+<div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
+<video controls="" playsinline="" preload="metadata" width="880" height="516" style="max-width: 100%; height: auto;" poster="rl/cartpole-round-2-poster.png" aria-label="Policy after two rounds making small corrections near the center for the full ten seconds.">
+  <source src="rl/cartpole-round-2.mp4" type="video/mp4">
+  <img src="rl/cartpole-round-2-poster.png" alt="Starting position: the cart is centered and the pole leans three degrees to the right.">
+</video>
+<p>Watch the push direction once the pole looks steady. The policy keeps switching directions, making small corrections that keep the cart near the center. It reaches the 10-second limit and earns all 500 points.</p>
+</div>
+</div>
+</div>
+<p>Would we see the same improvement from other starting positions? Let’s try each policy on the same 100 new starting states. Pick a time on the horizontal axis below. The height of a curve tells us what percentage of episodes lasted at least that long.</p>
+<div class="cell">
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>test_starts <span class="op">=</span> draw_starts(random.Random(<span class="dv">2026</span>), <span class="dv">100</span>)</span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>time_steps <span class="op">=</span> np.arange(MAX_STEPS <span class="op">+</span> <span class="dv">1</span>)</span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>checkpoints <span class="op">=</span> [</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"Before training"</span>, west, <span class="st">":"</span>),</span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"After one round"</span>, <span class="st">"#545C72"</span>, <span class="st">"--"</span>),</span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>    (<span class="st">"After two rounds"</span>, east, <span class="st">"-"</span>),</span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>fig, ax <span class="op">=</span> plt.subplots(figsize<span class="op">=</span>(<span class="dv">8</span>, <span class="fl">3.4</span>), constrained_layout<span class="op">=</span><span class="va">True</span>)</span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> weights, (label, color, line_style) <span class="kw">in</span> <span class="bu">zip</span>(policies, checkpoints):</span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>    lengths <span class="op">=</span> np.array([rollout(weights, start)[<span class="dv">0</span>] <span class="cf">for</span> start <span class="kw">in</span> test_starts])</span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>    percent_reaching <span class="op">=</span> [<span class="dv">100</span> <span class="op">*</span> np.mean(lengths <span class="op">&gt;=</span> step) <span class="cf">for</span> step <span class="kw">in</span> time_steps]</span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>    ax.step(time_steps <span class="op">*</span> TIME_STEP, percent_reaching, where<span class="op">=</span><span class="st">"pre"</span>, label<span class="op">=</span>label,</span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a>            color<span class="op">=</span>color, linestyle<span class="op">=</span>line_style, linewidth<span class="op">=</span><span class="fl">2.5</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>ax.<span class="bu">set</span>(xlabel<span class="op">=</span><span class="st">"Seconds into episode"</span>, ylabel<span class="op">=</span><span class="st">"Episodes reaching this time (%)"</span>,</span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>       xlim<span class="op">=</span>(<span class="op">-</span><span class="fl">0.1</span>, <span class="fl">10.1</span>), ylim<span class="op">=</span>(<span class="op">-</span><span class="dv">3</span>, <span class="dv">103</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a>ax.legend(loc<span class="op">=</span><span class="st">"center"</span>, frameon<span class="op">=</span><span class="va">False</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+<details class="code-fold">
+<summary>Show plotting code</summary>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a>fig.savefig(<span class="st">"rl/rl-cartpole-evaluation.png"</span>, dpi<span class="op">=</span><span class="dv">180</span>, bbox_inches<span class="op">=</span><span class="st">"tight"</span>)</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>plt.close(fig)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</details>
+</div>
+<p><img src="rl/rl-cartpole-evaluation.png" class="img-fluid" style="width:100.0%" alt="All untrained episodes end within the first second. After one training round 73 of 100 episodes reach ten seconds. After two rounds all 100 do."></p>
+<p>The middle clip shows one way the first update can fall short, yet that same policy balances for all 10 seconds on 73 of the 100 starts. After two rounds it reaches the time limit on all 100. The video lets us see <em>how</em> a policy succeeds or fails. Repeating the experiment tells us <em>how often</em>.</p>
 
 
 </section>
